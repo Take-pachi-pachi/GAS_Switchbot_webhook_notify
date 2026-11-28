@@ -1,24 +1,13 @@
-# SwitchBot Webhook 受信 GAS
+# SwitchBot Webhook 受信 GAS の使い方
 
-このガイドでは [switchbot_webhook_receiver.gs](./switchbot_webhook_receiver.gs) を Google Apps Script (GAS) に登録し、SwitchBot Webhook をスプレッドシートへ保存する方法と、指定したデバイスの特定状態だけをメール通知する方法を説明します。
-
-## 概要
-- Switchbot API v1.1に準拠したWebhookレシーバーです
-- 受信したWebhook文字列を、
-   - ①指定したGoogleスプレッドシートにLogとして記載、
-   - ②設定した条件を満たしたものは指定アドレスにメール送信 します
-- 本コードでは、玄関扉に取り付けた
-   -    開閉センサーがOpenを検出した時
-   -    ロックが Lockになった時
-
-   に指定メールアドレスに通知メールを送信します。複数メールアドレスを設定できるので家族と状況を共有できます。
-   家の鍵をちゃんと掛けたか不安、子供に家の鍵を渡していて帰宅したかを知りたい、時などに便利です
+このガイドでは [switchbot_webhook_receiver.gs](./switchbot_webhook_receiver.gs) を Google Apps Script (GAS) に登録し、notificationRules に一致する SwitchBot Webhook だけをスプレッドシートへ保存し、メール通知する方法を説明します。
 
 ## できること
 
-- SwitchBot から届く POST Webhook の本文を文字列のまま保存
-- 受信のたびに、`WebhookLog` シートの最終行の次へA列に受信日時、B列に受信本文を追記
+- SwitchBot から届く POST Webhook を最初に解析し、`notificationRules` に該当するイベントだけを処理
+- 該当イベントのみ、`WebhookLog` シートの最終行の次へA列に受信日時、B列に受信本文を追記
 - 指定したデバイス MAC と Status 項目・値が一致した場合だけメール送信
+- Status項目・値がどのルールにも一致しないイベントは、スクリプト プロパティやスプレッドシートにアクセスせず即時終了
 - メール本文は空で、件名にデバイス名と一致した Status を記載
 - ロックで同時書き込みによる行の競合を抑止
 - シートが存在しない場合は自動作成
@@ -63,7 +52,7 @@ SwitchBot の Webhook イベントは、機器によって `context` 内の項�
 - 状態項目: `context.lockState`
 - 状態値: `LOCKED` または `UNLOCKED`
 
-Webhook のデバイス識別子は `context.deviceMac` です。API のデバイス一覧にある `deviceId` と値が同じ形式とは限らないため、実際に受け取ったイベントの `deviceMac` と照合してください。
+Webhook のデバイス識別子は `context.deviceMac` です。API のデバイス一覧にある `deviceId` と値が同じ形式とは限りません。通知条件に一致したイベントだけがシートに記録されるため、実際の `deviceMac` を別の方法で確認してスクリプト プロパティに設定してください。
 
 ## 3. GAS プロジェクトを作成してコードを設定
 
@@ -107,7 +96,7 @@ const CONFIG = {
 
 1. GAS エディター左側の **プロジェクトの設定**（歯車アイコン）を開きます。
 2. **スクリプト プロパティ**までスクロールし、**スクリプト プロパティを追加**を選びます。
-3. 以下の4項目をキーと値のペアで登録します。値は各自の環境に合わせ、チャットやソースコードには貼り付けないでください。
+3. 以下の4項目をキーと値のペアで登録します。値は各自の環境に合わせ、チャットやソースコードには貼り付けないでください。`SPREADSHEET_ID` と `NOTIFICATION_EMAIL` は通知条件に一致した場合に使い、各 MAC プロパティは対応するStatus条件に一致した場合に照合します。
 
 | プロパティ名（キー） | 値 |
 |---|---|
@@ -124,7 +113,7 @@ alice@example.com,bob@example.com
 
 この値はスクリプト プロパティにのみ設定し、Readme やソースコードには実際のメールアドレスを書かないでください。
 
-現在の `deviceList.json` にある Device ID と同じ値を初期値として使えますが、Webhook 仕様上の照合値は `context.deviceMac` です。最初の受信後にシートへ記録された値と比較してください。異なる場合はプロパティの値をイベントの `context.deviceMac` に合わせて変更します。実際の MAC 値はソースコードや Readme に記載せず、スクリプト プロパティにだけ保存してください。
+現在の `deviceList.json` にある Device ID と同じ値を初期値として使える場合がありますが、Webhook 仕様上の照合値は `context.deviceMac` です。Device ID と異なる可能性があるため、Webhook イベントの `context.deviceMac` を確認して設定してください。条件に一致しないイベントはシートに記録されません。実際の MAC 値はソースコードや Readme に記載せず、スクリプト プロパティにだけ保存してください。
 
 スクリプト プロパティはソースコードに値を埋め込まないための保管場所ですが、GAS プロジェクトの編集者はプロジェクト設定やスクリプト実行を通じて値を扱える可能性があります。信頼できるユーザーだけを編集者にしてください。
 
@@ -139,7 +128,7 @@ Webhook 受信処理は SwitchBot API を呼び出さないため、SwitchBot �
 | 玄関開閉センサー | `CONTACT_SENSOR_MAC` | `openState` | `open` |
 | 玄関ロック | `LOCK_28_MAC` | `lockState` | `LOCKED` |
 
-いずれか一方の条件に一致した場合、`NOTIFICATION_EMAIL` に設定した宛先へメールを送信します。件名は「デバイス名 + Status 値」（例: `玄関ロック LOCKED`）で、メール本文は空です。Webhook 本文はメールに含めず、スプレッドシートのB列で確認します。センサーが `close` になったときや、ロックが `UNLOCKED` になったときはメールを送信しません。
+いずれか一方の条件に一致した場合だけ、`NOTIFICATION_EMAIL` に設定した宛先へメールを送信し、Webhook 本文をシートのB列に記録します。件名は「デバイス名 + Status 値」（例: `玄関ロック LOCKED`）で、メール本文は空です。センサーが `close` になったときや、ロックが `UNLOCKED` になったときはメール送信もシートへの記録もしません。
 
 ### 通知条件を追加・変更する例
 
@@ -154,7 +143,7 @@ Bot の `power` が `on` のとき:
 },
 ```
 
-`LIGHT_MAC` はスクリプト プロパティに追加し、その値に対象機器の `context.deviceMac` を設定します。機器・イベントによってキー名や値の表記は異なるため、保存されたイベント本文を確認して `notificationRules` にルールを追加してください。
+`LIGHT_MAC` はスクリプト プロパティに追加し、その値に対象機器の `context.deviceMac` を設定します。機器・イベントによってキー名や値の表記は異なるため、SwitchBot側のイベント情報でキー名や値を確認してから `notificationRules` にルールを追加してください。
 
 ## 4. ウェブアプリとしてデプロイ
 
@@ -173,23 +162,23 @@ SwitchBot から外部アクセスできるようにするため、Webhook の�
 
 ## 5. SwitchBot に Webhook URL を登録
 
-取得したウェブアプリ URL を SwitchBot の Webhook 宛先として登録します。既存の [webhook_Switchbot.py](./webhook_Switchbot.py) を使う場合、プロジェクトの仮想環境から次のように実行できます。
+取得したウェブアプリ URL を SwitchBot の Webhook 宛先として登録します。既存の [Switchbot_API_Tools.py](./Switchbot_API_Tools.py) を使う場合、プロジェクトの仮想環境から次のように実行できます。
 
 ```powershell
-.\.venv\Scripts\python.exe .\webhook_Switchbot.py setup-webhook --url "GASで発行したウェブアプリURL"
+.\.venv\Scripts\python.exe .\Switchbot_API_Tools.py setup-webhook --url "GASで発行したウェブアプリURL"
 ```
 
 登録済み URL の確認:
 
 ```powershell
-.\.venv\Scripts\python.exe .\webhook_Switchbot.py query-webhook
+.\.venv\Scripts\python.exe .\Switchbot_API_Tools.py query-webhook
 ```
 
 この Python スクリプトを使う場合は、プロジェクトの `.env` に `SWITCHBOT_TOKEN` と `SWITCHBOT_SECRET` が設定されている必要があります。
 
 ## 6. 受信内容の確認
 
-Webhook が届くと、`WebhookLog` シートの最終行の次に1行ずつ追加されます。
+Webhook が届いても、`notificationRules` に一致しないイベントはシートに記録されません。一致したイベントのみ、`WebhookLog` シートの最終行の次に1行ずつ追加されます。
 
 | 列 | 内容 |
 |---|---|
@@ -198,28 +187,31 @@ Webhook が届くと、`WebhookLog` シートの最終行の次に1行ずつ追�
 
 行1が見出しや既存データの場合は、その次の行から追記されます。
 
-メールは、次のいずれかの通知ルールで両方の条件が一致した場合だけ送信されます。
+受信後は、次の条件を順に確認します。
 
-1. `context.deviceMac` がルールの `deviceMac` と一致
-2. `context[statusField]` がルールの `statusValue` と一致
+1. `context` のStatus項目・値がルールに一致するか確認します。一致するルールがなければ、ここで終了し、時刻取得・スプレッドシート・メール処理は行いません。
+2. Status条件に一致したルールについてのみ、スクリプト プロパティからMACを取得し、`context.deviceMac` と照合します。
+3. MACも一致した場合だけ、現在時刻とWebhook本文をシートに記録し、メールを送信します。
 
-現在は「玄関開閉センサーの `openState=open`」または「玄関ロックの `lockState=LOCKED`」が対象です。メール件名にルールのデバイス名と Status 値が入り、メール本文は空です。Webhook 本文は先にシートのB列へ保存します。
+現在は「玄関開閉センサーの `openState=open`」または「玄関ロックの `lockState=LOCKED`」が対象です。メール件名にルールのデバイス名と Status 値が入り、メール本文は空です。シートへの書き込みはメール送信より先に行います。JSONとして解析できない本文も記録せず、通知をスキップします。
 
 ## 7. トラブルシューティング
 
 ### スプレッドシートに行が追加されない
 
+- イベントが `notificationRules` のStatus条件とMACの両方に一致しているか確認します。一致しないイベントは仕様どおり記録されません。
 - `SPREADSHEET_ID` がスクリプト プロパティに登録されているか確認します。
 - GAS を実行するユーザーに対象シートへのアクセス権があるか確認します。
 - デプロイ設定が **次のユーザーとして実行: 自分** になっているか確認します。
 - GAS の **実行数** で失敗ログを確認します。
 - コードを変更した場合、新しいデプロイバージョンを発行したか確認します。
+- 条件に一致しないイベントや不正なJSONはシートに残らないため、受信内容の確認にはSwitchBot側のイベント情報などを使用してください。
 
 ### メールが届かない
 
 - `NOTIFICATION_EMAIL` がスクリプト プロパティに登録されているか確認します。
 - `CONTACT_SENSOR_MAC` / `LOCK_28_MAC` がスクリプト プロパティに登録されているか確認します。
-- シートに保存された JSON の `context.deviceMac`、Status 項目名、値を確認します。
+- シートに記録されている場合は、JSON の `context.deviceMac`、Status 項目名、値を確認します。記録がないイベントは、通知条件に一致していない可能性があります。
 - いずれかの `notificationRules` のデバイス識別子と Status 条件がイベントに一致するか確認します。識別子は大文字・小文字と `:` / `-`、値は大文字・小文字を無視します。Status の項目名は正確に一致する必要があります。
 - GAS の実行ログで MailApp の権限や送信エラーを確認します。
 
@@ -241,3 +233,9 @@ Webhook は外部から `doPost` を呼び出すため、エディターの **�
 - メール送信は Google アカウントの送信上限や GAS のクォータに従います。
 - 同一イベントが複数回届いた場合の重複排除は行いません。受信ごとに1行追加し、条件に一致するごとにメールを送ります。
 - A列には JavaScript の `Date` 値として受信日時を記録します。シート上で日付だけに見える場合は、A列の表示形式を `yyyy/MM/dd HH:mm:ss` など日時を含む形式に変更してください。
+
+## 9. 変更履歴
+
+| 日付 | 変更内容 |
+|---|---|
+| 2026-11-28 | `notificationRules` に一致するイベントだけをシートに記録・メール通知するよう処理を更新。Status条件を先に確認し、該当ルールがなければスクリプト プロパティ・現在時刻・スプレッドシートにアクセスせず終了。MACも一致した場合だけ記録・通知し、不正なJSONは記録しない仕様を説明に反映。 |
