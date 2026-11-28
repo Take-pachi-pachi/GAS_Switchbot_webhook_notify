@@ -113,13 +113,13 @@ alice@example.com,bob@example.com
 
 この値はスクリプト プロパティにのみ設定し、Readme やソースコードには実際のメールアドレスを書かないでください。
 
-現在の `deviceList.json` にある Device ID と同じ値を初期値として使える場合がありますが、Webhook 仕様上の照合値は `context.deviceMac` です。Device ID と異なる可能性があるため、Webhook イベントの `context.deviceMac` を確認して設定してください。条件に一致しないイベントはシートに記録されません。実際の MAC 値はソースコードや Readme に記載せず、スクリプト プロパティにだけ保存してください。
+API ツールで管理している Device ID と同じ値を初期値として使える場合がありますが、Webhook 仕様上の照合値は `context.deviceMac` です。Device ID と異なる可能性があるため、Webhook イベントの `context.deviceMac` を確認して設定してください。条件に一致しないイベントはシートに記録されません。実際の MAC 値はソースコードや Readme に記載せず、スクリプト プロパティにだけ保存してください。
 
 スクリプト プロパティはソースコードに値を埋め込まないための保管場所ですが、GAS プロジェクトの編集者はプロジェクト設定やスクリプト実行を通じて値を扱える可能性があります。信頼できるユーザーだけを編集者にしてください。
 
-Webhook 受信処理は SwitchBot API を呼び出さないため、SwitchBot の Open Token / Secret Key はこの GAS には不要です。Webhook URL の登録を行う Python ツール用の認証情報は、引き続きプロジェクトの `.env` に保管し、公開しないでください。
+Webhook 受信処理は SwitchBot API を呼び出さないため、SwitchBot の Open Token / Secret Key はこの GAS には不要です。Webhook URL の登録を行うPythonツール用の認証情報は、APIツール側の `.env` に保管し、公開しないでください。
 
-デバイス識別子の比較では大文字・小文字と `:` / `-` を無視します。Status 値も大文字・小文字を無視しますが、Status 項目名は `context` 内の正確なキー名を指定してください。以下の2条件は [deviceList.json](./deviceList.json) のIDと SwitchBot API リポジトリのイベント仕様をもとに設定しています。初回受信後、シートの `context.deviceMac` が登録値と一致していることを確認してください。
+デバイス識別子の比較では大文字・小文字と `:` / `-` を無視します。Status 値も大文字・小文字を無視しますが、Status 項目名は `context` 内の正確なキー名を指定してください。以下の2条件はAPIツール側で管理しているデバイス情報と SwitchBot API のイベント仕様をもとに設定しています。初回受信後、シートの `context.deviceMac` が登録値と一致していることを確認してください。
 
 ### 今回設定した通知条件
 
@@ -162,7 +162,7 @@ SwitchBot から外部アクセスできるようにするため、Webhook の�
 
 ## 5. SwitchBot に Webhook URL を登録
 
-取得したウェブアプリ URL を SwitchBot の Webhook 宛先として登録します。既存の [Switchbot_API_Tools.py](./Switchbot_API_Tools.py) を使う場合、プロジェクトの仮想環境から次のように実行できます。
+取得したウェブアプリ URL を SwitchBot の Webhook 宛先として登録します。[Switchbot API Tools リポジトリ](https://github.com/Take-pachi-pachi/Python_Switchbot_API_tools) の `Switchbot_API_Tools.py` を使う場合は、そのリポジトリをクローンしたフォルダーで次のコマンドを実行します。
 
 ```powershell
 .\.venv\Scripts\python.exe .\Switchbot_API_Tools.py setup-webhook --url "GASで発行したウェブアプリURL"
@@ -174,7 +174,7 @@ SwitchBot から外部アクセスできるようにするため、Webhook の�
 .\.venv\Scripts\python.exe .\Switchbot_API_Tools.py query-webhook
 ```
 
-この Python スクリプトを使う場合は、プロジェクトの `.env` に `SWITCHBOT_TOKEN` と `SWITCHBOT_SECRET` が設定されている必要があります。
+この Python スクリプトを使う場合は、APIツール側の `.env` に `SWITCHBOT_TOKEN` と `SWITCHBOT_SECRET` が設定されている必要があります。
 
 ## 6. 受信内容の確認
 
@@ -239,3 +239,4 @@ Webhook は外部から `doPost` を呼び出すため、エディターの **�
 | 日付 | 変更内容 |
 |---|---|
 | 2026-11-28 | `notificationRules` に一致するイベントだけをシートに記録・メール通知するよう処理を更新。Status条件を先に確認し、該当ルールがなければスクリプト プロパティ・現在時刻・スプレッドシートにアクセスせず終了。MACも一致した場合だけ記録・通知し、不正なJSONは記録しない仕様を説明に反映。 |
+| 2026-11-28 | APIツールを別リポジトリとして案内し、Switchbot API Tools のリンクを追加。Device ID情報はAPIツール側で説明する前提に変更し、`deviceList.json` へのリンクを削除。 |
