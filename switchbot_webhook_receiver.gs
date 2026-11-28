@@ -21,37 +21,32 @@ function doPost(e) {
     throw new Error('Webhook request did not contain a POST body.');
   }
 
-  const properties = PropertiesService.getScriptProperties();
-  const spreadsheetId = requireScriptProperty_(properties, 'SPREADSHEET_ID');
-  const notificationEmail = requireScriptProperty_(properties, 'NOTIFICATION_EMAIL');
-  const notificationRules = CONFIG.notificationRules.map(function (rule) {
-    return {
-      deviceName: rule.deviceName,
-      deviceMac: requireScriptProperty_(properties, rule.deviceMacProperty),
-      statusField: rule.statusField,
-      statusValue: rule.statusValue,
-    };
-  });
-
   const rawBody = e.postData.contents;
-  appendWebhookBody_(rawBody, spreadsheetId);
-
   let event;
   try {
     event = JSON.parse(rawBody);
   } catch (error) {
-    console.warn('Webhook body was stored, but is not valid JSON.');
-    return textResponse_('Stored; invalid JSON, notification skipped.');
+    console.warn('Webhook body is not valid JSON; notification skipped.');
+    return textResponse_('Invalid JSON; notification skipped.');
   }
 
-  const matchedRule = findMatchingNotificationRule_(event, notificationRules);
-  if (matchedRule) {
-    MailApp.sendEmail({
-      to: notificationEmail,
-      subject: matchedRule.deviceName + ' ' + matchedRule.statusValue,
-      body: '',
-    });
+  const matchedRule = findMatchingNotificationRule_(event);
+  if (!matchedRule) {
+    return textResponse_('OK');
   }
+
+  const properties = PropertiesService.getScriptProperties();
+  const spreadsheetId = requireScriptProperty_(properties, 'SPREADSHEET_ID');
+  const notificationEmail = requireScriptProperty_(properties, 'NOTIFICATION_EMAIL');
+  appendWebhookBody_(
+    rawBody,
+    spreadsheetId
+  );
+  MailApp.sendEmail({
+    to: notificationEmail,
+    subject: matchedRule.deviceName + ' ' + matchedRule.statusValue,
+    body: '',
+  });
 
   return textResponse_('OK');
 }
@@ -81,7 +76,7 @@ function appendWebhookBody_(rawBody, spreadsheetId) {
   }
 }
 
-function findMatchingNotificationRule_(event, notificationRules) {
+function findMatchingNotificationRule_(event) {
   const context = event && event.context;
   if (!context || typeof context !== 'object') {
     return null;
@@ -92,11 +87,20 @@ function findMatchingNotificationRule_(event, notificationRules) {
     return null;
   }
 
-  return notificationRules.find(function (rule) {
+  const candidateRules = CONFIG.notificationRules.filter(function (rule) {
     const statusValue = context[rule.statusField];
-    return normalizeDeviceMac_(rule.deviceMac) === deviceMac &&
-      statusValue !== undefined &&
+    return statusValue !== undefined &&
       String(statusValue).toUpperCase() === String(rule.statusValue).toUpperCase();
+  });
+  if (candidateRules.length === 0) {
+    return null;
+  }
+
+  const properties = PropertiesService.getScriptProperties();
+  return candidateRules.find(function (rule) {
+    return normalizeDeviceMac_(
+      requireScriptProperty_(properties, rule.deviceMacProperty)
+    ) === deviceMac;
   }) || null;
 }
 
